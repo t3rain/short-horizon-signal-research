@@ -1,7 +1,7 @@
 """Download Binance USD-M futures bookTicker + aggTrades (daily files), convert
 them to compressed parquet, and sanity-check them.
 
-Usage (start with ONE day, inspect it, then fetch the rest):
+Usage:
     python scripts/01_fetch_binance.py download --start 2024-01-01 --end 2024-01-01
     python scripts/01_fetch_binance.py inspect  --date 2024-01-01
     python scripts/01_fetch_binance.py download --start 2024-01-02 --end 2024-03-30
@@ -22,6 +22,8 @@ import polars as pl
 
 BASE = "https://data.binance.vision/data/futures/um/daily"
 KINDS = ("bookTicker", "aggTrades")
+
+# bookTicker and aggTrades both has 7 columns
 COLS = {
     "bookTicker": ["update_id", "best_bid_price", "best_bid_qty",
                    "best_ask_price", "best_ask_qty",
@@ -31,7 +33,6 @@ COLS = {
 }
 
 
-# download
 def daterange(start: dt.date, end: dt.date):
     d = start
     while d <= end:
@@ -64,8 +65,9 @@ def http_get(url: str, dest: Path) -> bool:
             return False
         raise
 
-# hash by 1 MB chunks to compare with checksum
 def sha256(path: Path) -> str:
+    """Hash by 1 MB chunks to compare with the checksum. The final hash is the same 
+    as in one pass. Ensures downloaded zip is byte identical."""
     h = hashlib.sha256()
     with open(path, "rb") as f:
         while chunk := f.read(1 << 20):
@@ -89,14 +91,20 @@ def zip_to_parquet(zip_path: Path, kind: str, out_path: Path) -> None:
             raise ValueError(f"{kind}: expected {len(COLS[kind])} columns, "
                              f"found {ncols} ({first!r})")
         # polars lazy scan, new_columns renames the columns
+<<<<<<< Updated upstream
         # Look at many rows before fixing column types, so a size like "5" early
         # in the file is not locked in as an integer when "5.123" appears later.
+=======
+        # infer_schema_length to look at many rows before fixing column types
+>>>>>>> Stashed changes
         lf = pl.scan_csv(csv_path, has_header=has_header, new_columns=COLS[kind],
                          infer_schema_length=100_000)
+        
         # streams the CSV in chunks to write compressed parquet
         # uses zstandard compression algorithm 
         lf.sink_parquet(out_path, compression="zstd")   # calling collect here would load the entire CSV into RAM
     finally:
+        # delete the raw csv anyway through Path.unlink() 
         if csv_path is not None and csv_path.exists():
             csv_path.unlink()
 
@@ -142,8 +150,8 @@ def cmd_download(args) -> None:
                 chk_path.unlink(missing_ok=True)
 
 
-# fetch timestamp unit 
 def ts_divisor(lf: pl.LazyFrame) -> tuple[str, int]:
+    """Fetch timestamp units."""
     first = lf.select(pl.col("transaction_time").first()).collect().item()
     digits = len(str(int(first)))
     if digits == 13:
@@ -163,7 +171,7 @@ def inspect_book(path: Path) -> None:
 
     # group by transaction times into a new group "sec", with a len for each group
     # and then collects these as a series in per_sec
-    # MOTE: only seconds with an update will be present in per_sec
+    # NOTE: only seconds with an update will be present in per_sec
     per_sec = (lf.group_by((pl.col("transaction_time") // div).alias("sec"))
                  .len().collect()["len"])
     print(f"\nupdates per second: median {per_sec.median():.0f}, "
