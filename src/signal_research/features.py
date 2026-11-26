@@ -40,8 +40,9 @@ def sum_by_second(ts_ms: np.ndarray, values: np.ndarray,
                   day_start_ms: int, n_rows: int) -> np.ndarray:
     b = (ts_ms - day_start_ms) // 1000
     keep = (b >= 0) & (b < n_rows)  # keep is a T/F array
-    # indexing an array with T/F array keeps T positions
+
     # bucket into n_rows with buckets from b[keep] and weights from values[keep]
+    # all updates in [t-1, t) get the same b, and are bucketed together in out
     out = np.bincount(b[keep], weights=values[keep], minlength=n_rows)  
     return out.astype(np.float64)       # empty input would otherwise give an int array
 
@@ -114,7 +115,7 @@ def build_features(
 
     # get index before each end timestamps
     idx = last_event_before(book_ts_ms, end_ms)
-    ok = idx >= 0
+    ok = idx >= 0   # handling wraparound to -1 if no event happened before
     j = np.where(ok, idx, 0)
 
     def pick(a: np.ndarray) -> np.ndarray:
@@ -130,7 +131,7 @@ def build_features(
     cols["bid_px"] = b
     cols["ask_px"] = a
     cols["mid"] = mid
-    cols["spread_ticks"] = np.rint((a - b) / tick_size)
+    cols["spread_ticks"] = np.rint((a - b) / tick_size) # in int ticks
     cols["imbalance"] = (bq - aq) / (bq + aq)
     cols["depth"] = bq + aq
     cols["micro_dev_bps"] = (micro - mid) / mid * 1e4
@@ -140,6 +141,9 @@ def build_features(
     # flows from the raw book stream
     e = ofi_per_event(to_ticks(bid_px, tick_size), bid_qty,
                       to_ticks(ask_px, tick_size), ask_qty)
+
+    # ofi for 1s is calculated from the raw data, rest
+    # are calcuated as trailing sums
     ofi_1s = sum_by_second(book_ts_ms, e, day_start_ms, n_rows)
     cols["n_updates_1s"] = sum_by_second(book_ts_ms, np.ones(len(book_ts_ms)),
                                          day_start_ms, n_rows)

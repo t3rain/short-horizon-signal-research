@@ -7,7 +7,7 @@ Reads   data/parquet/BTCUSDT-bookTicker-DATE.parquet and ...-aggTrades-DATE.parq
 Writes  data/features/BTCUSDT-features-DATE.parquet   (86,400 rows, no labels)
 
 Days whose features file already exists are skipped (use --force to rebuild them; that
-needs the raw files, so fetch them again first if they were deleted with --delete-raw).
+needs the raw files, fetch again first if they were deleted with --delete-raw).
 A day that fails (unsorted timestamps, missing raw file) is reported at the end and the
 batch carries on.
 
