@@ -90,13 +90,10 @@ def zip_to_parquet(zip_path: Path, kind: str, out_path: Path) -> None:
         if ncols != len(COLS[kind]):
             raise ValueError(f"{kind}: expected {len(COLS[kind])} columns, "
                              f"found {ncols} ({first!r})")
+        
         # polars lazy scan, new_columns renames the columns
-<<<<<<< Updated upstream
         # Look at many rows before fixing column types, so a size like "5" early
         # in the file is not locked in as an integer when "5.123" appears later.
-=======
-        # infer_schema_length to look at many rows before fixing column types
->>>>>>> Stashed changes
         lf = pl.scan_csv(csv_path, has_header=has_header, new_columns=COLS[kind],
                          infer_schema_length=100_000)
         
