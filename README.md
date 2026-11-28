@@ -125,8 +125,6 @@ somewhat less than the IC does. Even the best regime is far below costs.
   top 0.1% about 17 times more (1,498 versus 86). Edge per signal against threshold is therefore
   noisy (0.07 bps at 5%, 0.79 bps at 0.5%) and I do not interpret its shape. The `signal_share`
   column of the script output shows the actual share.
-- **Mistake caught along the way:** I first described the cross-day placebo as a leakage test. It is
-  not (see above).
 
 ## Limitations
 

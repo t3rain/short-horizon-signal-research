@@ -28,11 +28,12 @@ def roundtrip_spread_bps(bid: np.ndarray, ask: np.ndarray, latency_s: int,
 
 
 def trailing_threshold(abs_preds_by_day: list[np.ndarray], k: int, q: float, window: int) -> float:
-    """The |prediction| level that the top fraction q of rows exceeded over the `window` days
-    BEFORE day k. Known in real time (it uses no row of day k). NaN for the first day."""
+    """The |prediction| level that the top fraction q of rows exceededs
+    Computed over the window days before k. Does not use day k."""
     if k == 0:
         return float("nan")
     pool = np.concatenate([a[np.isfinite(a)] for a in abs_preds_by_day[max(0, k - window):k]])
+    # return the value with a fraction 1-q below it
     return float(np.quantile(pool, 1.0 - q)) if len(pool) else float("nan")
 
 
@@ -43,7 +44,7 @@ def pick_trades(score: np.ndarray, thr: float, hold: int) -> np.ndarray:
     next `hold` rows (the position is still open); then take the next one, and so on. Latency
     delays entry and exit equally, so the position is busy for `hold` = h rows, not L + h.
     """
-    cand = np.flatnonzero(np.abs(score) > thr)                    # NaN > thr is False: skipped
+    cand = np.flatnonzero(np.abs(score) > thr)
     taken, free_from = [], 0
     for i in cand:
         if i >= free_from:

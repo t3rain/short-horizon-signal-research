@@ -14,30 +14,35 @@ Conventions:
 
 All functions here are pure numpy so they can be tested without any data files.
 """
-
 import numpy as np
 from . import config
 
 SECONDS_PER_DAY = 86_400
 
-# price -> integer ticks
+
 def to_ticks(price: np.ndarray, tick_size: float) -> np.ndarray:
+    """price -> integer ticks"""
     return np.rint(np.asarray(price, dtype=np.float64) / tick_size).astype(np.int64)
 
-# end times of each 1-s window, absolute timestamps
+
 def grid_end_times(day_start_ms: int, n_rows: int = SECONDS_PER_DAY) -> np.ndarray:
+    """End times of each 1-s window, absolute timestamps"""
     return day_start_ms + 1000 * np.arange(1, n_rows + 1, dtype=np.int64)
 
-# ts_ms -> all events in the day; end_ms -> end times computed above
-# gives index of the last event strictly before each end times
-# NOTE: if no event happens before, index is -1, wrapping to the other end
-# this case has to be handled seperately
+
 def last_event_before(ts_ms: np.ndarray, end_ms: np.ndarray) -> np.ndarray:
+    """
+    ts_ms -> all events in the day; end_ms -> end times computed above
+    gives index of the last event strictly before each end times
+    NOTE: if no event happens before, index is -1, wrapping to the other end
+    this case has to be handled seperately
+    """
     return np.searchsorted(ts_ms, end_ms, side="left") - 1  # left -> events strictly less than end_ms_i
 
-# sum all the events in values in each 1-s window
+
 def sum_by_second(ts_ms: np.ndarray, values: np.ndarray,
                   day_start_ms: int, n_rows: int) -> np.ndarray:
+    """Sum all the events in values in each 1-s window"""
     b = (ts_ms - day_start_ms) // 1000
     keep = (b >= 0) & (b < n_rows)  # keep is a T/F array
 
@@ -46,22 +51,23 @@ def sum_by_second(ts_ms: np.ndarray, values: np.ndarray,
     out = np.bincount(b[keep], weights=values[keep], minlength=n_rows)  
     return out.astype(np.float64)       # empty input would otherwise give an int array
 
-# out[i] = x[i-window+1] + ... + x[i], NaN while fewer than window rows exist
+
 def trailing_sum(x: np.ndarray, window: int) -> np.ndarray:
+    """out[i] = x[i-window+1] + ... + x[i], NaN while fewer than window rows exist"""
     c = np.cumsum(np.asarray(x, dtype=np.float64))
     out = c.copy()
     out[window:] = c[window:] - c[:-window]
     out[: window - 1] = np.nan
     return out
 
-# past return over horizon k
+
 def lagged_return_bps(mid: np.ndarray, k: int) -> np.ndarray:
+    """Past return over horizon k"""
     out = np.full(mid.shape, np.nan)
     if k < len(mid):
         out[k:] = (mid[k:] / mid[:-k] - 1.0) * 1e4
     return out
 
-# OFI
 def ofi_per_event(bid_ticks: np.ndarray, bid_qty: np.ndarray,
                   ask_ticks: np.ndarray, ask_qty: np.ndarray) -> np.ndarray:
     """Order-flow-imbalance contribution of every best-quote update (Cont, Kukanov, Stoikov 2014).
@@ -86,7 +92,6 @@ def ofi_per_event(bid_ticks: np.ndarray, bid_qty: np.ndarray,
     return e
 
 
-# main builder
 def build_features(
     book_ts_ms: np.ndarray, bid_px: np.ndarray, bid_qty: np.ndarray,
     ask_px: np.ndarray, ask_qty: np.ndarray,

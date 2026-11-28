@@ -15,12 +15,15 @@ Ranks make it insensitive to the scale of the signal and to a few huge return ou
 import numpy as np
 from scipy.stats import rankdata
 
-# Spearman correlation of two 1-D arrays
-# if either less than 3 non-NaN rows remai or when either column is constant return NaN
-# Walk-forward is NumPy only, calling pandas correlation method would involve wrapping these
-# to df objects, which increases overhead; also makes the calculation here transparent
-# tested against scipy.stats.spearmanr
+
 def spearman_ic(signal: np.ndarray, label: np.ndarray) -> float:
+    """
+    Spearman correlation of two 1-D arrays
+    if either less than 3 non-NaN rows remai or when either column is constant return NaN
+    Walk-forward is NumPy only, calling pandas correlation method would involve wrapping these
+    to df objects, which increases overhead; also makes the calculation here transparent
+    tested against scipy.stats.spearmanr
+    """
     a = np.asarray(signal, dtype=np.float64)
     b = np.asarray(label, dtype=np.float64)
     ok = np.isfinite(a) & np.isfinite(b)
@@ -36,9 +39,11 @@ def spearman_ic(signal: np.ndarray, label: np.ndarray) -> float:
     return float((ra @ rb) / den)
 
 
-# Mean daily IC, its t-statistic across days, and the share of days with IC > 0.
-# t = mean / (std/sqrt(N)) with sample std (ddof) of the N daily ICs
 def summarize_daily_ic(daily_ic: np.ndarray) -> dict[str, float]:   
+    """
+    Mean daily IC, its t-statistic across days, and the share of days with IC > 0.
+    t = mean / (std/sqrt(N)) with sample std (ddof) of the N daily ICs
+    """
     x = np.asarray(daily_ic, dtype=np.float64)
     x = x[np.isfinite(x)]
     n = len(x)

@@ -24,7 +24,7 @@ def find_days(root: Path, symbol: str, start: str | None = None,
         found.append((date, p))
     return found
 
-# columns = None reads every column
+
 def load_columns(days: list[tuple[str, Path]], columns: list[str] | None = None,
                  progress: bool = True) -> list[dict[str, np.ndarray]]:
     out = []
@@ -37,10 +37,10 @@ def load_columns(days: list[tuple[str, Path]], columns: list[str] | None = None,
         print()
     return out
 
-# gives feature names, X_days, Y_days
-# X -> (n, p); Y -> (n, H)
+
 def build_xy(cols_by_day: list[dict[str, np.ndarray]], horizons: list[int] | tuple[int, ...],
              latency_s: int) -> tuple[list[str], list[np.ndarray], list[np.ndarray]]:
+    """Gives feature names, X_days, Y_days; X -> (n, p); Y -> (n, H)"""
     feature_cols = [c for c in cols_by_day[0] if c not in NOT_FEATURES]
     X_days, Y_days = [], []
     for cols in cols_by_day:

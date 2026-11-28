@@ -27,12 +27,10 @@ import numpy as np
 
 from .metrics import spearman_ic
 
-# candidate shrinkage strengths for ride
-# choose the best per horizon
+"""candidate shrinkage strengths for ride choose the best per horizon"""
 DEFAULT_RHOS = (1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0, 100.0)
 
 
-# config
 @dataclass(frozen=True)
 class WFConfig:
     min_train_days: int = 30            # first test day is day index min_train_days
@@ -79,16 +77,17 @@ def fold_plan(n_days: int, cfg: WFConfig) -> list[Fold]:
     return folds
 
 
-# boolean mask for rows usable for fitting - purge
 def fit_mask(X: np.ndarray, Y: np.ndarray, purge_rows: int) -> np.ndarray:
+    """Boolean mask for rows usable for fitting - purge"""
     m = np.isfinite(X).all(axis=1) & np.isfinite(Y).all(axis=1)
     if purge_rows > 0:
         m[-purge_rows:] = False
     return m
 
-# find q and 1-q quantiles for each feature
+
 def fit_clip_bounds(X_days: list[np.ndarray], q: float, stride: int = 10
                     ) -> tuple[np.ndarray, np.ndarray]:
+    """Find q and 1-q quantiles for each feature"""
     sample = np.concatenate([np.asarray(X[::stride], dtype=np.float64) for X in X_days])
     sample = sample[np.isfinite(sample).all(axis=1)]
     if len(sample) == 0:
@@ -96,7 +95,6 @@ def fit_clip_bounds(X_days: list[np.ndarray], q: float, stride: int = 10
     return np.quantile(sample, q, axis=0), np.quantile(sample, 1.0 - q, axis=0)
 
 
-# sufficient statistics
 @dataclass
 class Stats:
     n: float
@@ -131,17 +129,20 @@ class RidgeModel:
     ybar: np.ndarray        # (H,)   training mean of each label
     theta: np.ndarray       # (p, H) coefficients on standardised features
 
-    # predictions is (n, H)
     def predict(self, X: np.ndarray) -> np.ndarray:
+        """predictions is (n, H)"""
         Z = (np.asarray(X, dtype=np.float64) - self.mu) * self.inv_sigma    # standardize features
         return Z @ self.theta + self.ybar
 
-# Ridge of standardised features from raw sums
-# With z = (x - mu)/sigma and centred labels, the normal equations are
-#   (G + rho*N*I) theta = b,   G = sum zT z,   b = sum z (y - ybar),
-# and both come from the raw sums:
-#    sum (x-mu)T (x-mu) = Sxx - N muT mu,      sum (x-mu)(y-ybar) = Sxy - N muT ybar.
+
 def fit_ridge(stats: Stats, rho: float) -> RidgeModel:
+    """
+    Ridge of standardised features from raw sums
+    With z = (x - mu)/sigma and centred labels, the normal equations are
+        (G + rho*N*I) theta = b,   G = sum zT z,   b = sum z (y - ybar),
+    and both come from the raw sums:
+        sum (x-mu)T (x-mu) = Sxx - N muT mu,      sum (x-mu)(y-ybar) = Sxy - N muT ybar.
+    """
     n = stats.n
     if n < 10:
         raise ValueError(f"too few rows to fit ({n:.0f})")
@@ -165,7 +166,6 @@ def fit_ridge(stats: Stats, rho: float) -> RidgeModel:
     return RidgeModel(mu, inv, ybar, theta)
 
 
-# the experiment
 @dataclass
 class WFResult:
     test_days: list[int]
@@ -174,22 +174,25 @@ class WFResult:
     rho: np.ndarray                 # (n_test, H)     rho chosen on the validation days
     preds: list[np.ndarray]         # per test day (n_rows, H) float32 out-of-sample predictions
 
-# Spearman correlation array of size (H, )
+
 def _day_ic(pred: np.ndarray, Y: np.ndarray, stride: int = 1) -> np.ndarray:
+    """Spearman correlation array of size (H, )"""
     return np.array([spearman_ic(pred[::stride, h], Y[::stride, h])         # per-horizon columns
                      for h in range(Y.shape[1])])
 
-# MSE array of size (H, )
+
 def _day_mse(pred: np.ndarray, Y: np.ndarray, stride: int = 1) -> np.ndarray:
+    """MSE array of size (H, )"""
     p, y = pred[::stride], Y[::stride]
     ok = np.isfinite(p) & np.isfinite(y)
     n = ok.sum(axis=0)
     ss = (np.where(ok, p - y, 0.0) ** 2).sum(axis=0)
     return np.where(n > 0, ss / np.maximum(n, 1), np.nan)
 
-# X_days is nxp, Y_days is nxh; both time-ordered
+
 def walk_forward(X_days: list[np.ndarray], Y_days: list[np.ndarray],
                 cfg: WFConfig) -> WFResult:
+    """X_days is nxp, Y_days is nxh; both time-ordered."""
     n_days = len(X_days)
     if n_days != len(Y_days):
         raise ValueError("X_days and Y_days must have the same length")

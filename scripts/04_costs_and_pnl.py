@@ -11,8 +11,8 @@ What it does (one horizon h, latency L as in the labels; every trade is 1 unit o
  1. DECILES   Rank each day's rows by prediction, average the realised return in each tenth.
               A real signal rises from bin 1 to bin 10. Shows the size of the edge in bps.
  2. EDGE      Act only when |prediction| is in the top fraction q of recent predictions. The
-              level is the q-quantile of |prediction| over the previous few days, so it is known
-              in real time. Mean of sign(prediction) x return over those rows (overlaps allowed).
+              level is the q-quantile of |prediction| over the previous few days (default 5), so it is known
+              in real time. Mean of sign(prediction) x return over those rows, with overlaps allowed.
  3. TRADES    Same rule, but one position at a time (no new trade until the last one is closed).
               Gross PnL per trade, then net of costs:
                  taker  = 2 x taker fee + the spread crossed on entry and exit
@@ -114,7 +114,7 @@ def main() -> None:
         if off:
             # find 1-s log return of previous day and find std of it in bps
             r = np.diff(np.log(cols[off + k - 1]["mid"]))
-            prev_vol.append(float(np.std(r[np.isfinite(r)]) * 1e4))
+            prev_vol.append(float(np.std(r[np.isfinite(r)]) * 1e4)) # 1 value per test day
         else:
             prev_vol.append(np.nan)
 
@@ -142,24 +142,29 @@ def main() -> None:
     for q in args.quantiles:
         per_day, counts = [], []
         for k in range(D):
-            sel = abs_pred[k] > thr[q][k]                                   # NaN threshold -> nothing
+            sel = abs_pred[k] > thr[q][k]
             ok = sel & np.isfinite(label[k])
+
+            # select the predictions which are above the threshold
+            # since we used |prediction|, use the sign to seperate buy/sell
             counts.append(int(ok.sum()))
             per_day.append(float(np.mean(np.sign(pred[k][ok]) * label[k][ok])) if ok.any() else np.nan)
+
         per_day = np.array(per_day)
-        share_by_q[q] = float(np.mean(counts[1:])) / len(label[0])       # share of rows that cleared it
+        # share of rows that cleared it, this need not be equal to the quantile
+        # the quantile thresholds were calculated from the trailing days
+        share_by_q[q] = float(np.mean(counts[1:])) / len(label[0])       
         rows.append({"top_fraction": q, "signal_share": share_by_q[q], "signals_per_day": np.mean(counts[1:]),
                      "edge_bps_per_signal": np.nanmean(per_day), "t_across_days": t_stat(per_day)})
     print(f"\n2. EDGE per signal (rows where |prediction| clears the threshold; overlapping allowed)")
     print(pd.DataFrame(rows).to_string(index=False, float_format=lambda v: f"{v:10.4f}"))
-    print("(top_fraction is the nominal level used to set the threshold from the previous days. signal_share is the\n"
-          " share of rows that actually cleared it today; it differs when the market regime, and so the scale of\n"
-          " the predictions, changes.)")
 
-    # 3. non-overlapping trades and costs ----------------------------------------------------
+    # trades, non-overlapping
     table, per_q = [], {}
     for q in args.quantiles:
         tr = [trades_for_day(pred[k], label[k], spread_rt[k], thr[q][k], hold=h) for k in range(D)]
+
+        # daily PnL from gross and cost
         per_q[q] = {s: daily_pnl(tr, s, taker, maker) for s in ("zero", "maker", "taker")}
         n = np.array([len(g) for g, _ in tr[1:]])
         allg = np.concatenate([g for g, _ in tr[1:]]) if n.sum() else np.array([])
@@ -182,14 +187,15 @@ def main() -> None:
           f"{best.top_fraction:g}; a taker pays about {2 * taker:.0f} bps plus spread, "
           f"a maker (if always filled, which is optimistic) {2 * maker:.0f} bps")
 
-    # 4. regimes -------------------------------------------------------------------------------
+    # volatility regimes
     q = args.q_primary
     if q not in thr:
         thr[q] = [trailing_threshold(abs_pred, k, q, args.window) for k in range(D)]
     ks = np.arange(1, D)
     ks = ks[np.isfinite(prev_vol[ks])]
     if len(ks) >= 6:
-        edges = np.quantile(prev_vol[ks], [1 / 3, 2 / 3])
+        edges = np.quantile(prev_vol[ks], [1 / 3, 2 / 3])   # values that cut previous day volatilty into thirds
+        # label each value in prev_vol into 0 (below first cut), 1 (middle), or 2 (above second cut)
         bucket = np.digitize(prev_vol[ks], edges)
         reg = []
         for b, name in enumerate(("low", "middle", "high")):
@@ -205,7 +211,7 @@ def main() -> None:
         print(f"\n4. REGIMES at top fraction {q:g}, split by the previous day's volatility")
         print(pd.DataFrame(reg).to_string(index=False, float_format=lambda v: f"{v:10.4f}"))
 
-    # 5. choose q on the first half, judge on the second ----------------------------------------
+
     half = (D - 1) // 2
     first_half, second_half = np.arange(1, 1 + half), np.arange(1 + half, D)
     print(f"\n5. SELECTION: top fraction chosen on the first {half} test days by mean daily PnL, "

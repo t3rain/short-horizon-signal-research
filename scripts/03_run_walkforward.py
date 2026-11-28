@@ -43,10 +43,10 @@ def warn_if_gaps(dates: list[str]) -> None:
             print(f"   {a} -> {b}")
 
 
-# walk-forward harness: labels, walk-froward, tables, saving, summary display
 def analyse(dates: list[str], cols_by_day: list[dict[str, np.ndarray]], cfg: WFConfig,
             horizons: tuple[int, ...], latency_s: int, out_dir: Path | None) -> pd.DataFrame:
     feature_cols, X_days, Y_days = build_xy(cols_by_day, horizons, latency_s)
+    """Walk-forward harness: labels, walk-froward, tables, saving, summary display."""
     print(f"{len(dates)} days, {len(feature_cols)} features, horizons {horizons} s, "
           f"latency {latency_s} s")
 
@@ -161,7 +161,6 @@ def main() -> None:
     info = {**vars(args), "rhos": list(cfg.rhos), "first day": dates[0], "last day": dates[-1],
             "n_days": len(dates), "created": dt.datetime.now().isoformat(timespec= "seconds")}
     (out_dir / "run_config.json").write_text(json.dumps(info, indent=2))
-
 
 
 if __name__ == "__main__":
