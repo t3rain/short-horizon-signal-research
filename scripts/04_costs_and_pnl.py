@@ -2,6 +2,7 @@
 
     python scripts/04_costs_and_pnl.py                          # ridge predictions, 10 s horizon
     python scripts/04_costs_and_pnl.py --taker-fee-bps 4.5      # e.g. with a BNB fee discount
+    python scripts/04_costs_and_pnl.py --signal imbalance       # cost the raw imbalance instead (no ridge, no rho)
 
 Reads   <wf-dir>/preds_ridge.npz     out-of-sample predictions (from 03_run_walkforward.py)
         data/features                mid, bid_px, ask_px of the test days and of the day before
@@ -39,7 +40,7 @@ from signal_research.trading import (
 )
 
 DAYS_PER_YEAR = 365                      # crypto trades every day
-MODEL = "ridge"                          # the model whose predictions are costed
+MODEL = "ridge"                          # default signal; --signal imbalance costs the raw feature instead
 
 
 def t_stat(x: np.ndarray) -> float:
@@ -70,6 +71,8 @@ def main() -> None:
     ap.add_argument("--root", default="data")
     ap.add_argument("--symbol", default=config.SYMBOL)
     ap.add_argument("--wf-dir", default=None, help="default <root>/walkforward")
+    ap.add_argument("--signal", choices=("ridge", "imbalance"), default="ridge",
+                    help="ridge = saved out-of-sample predictions; imbalance = the raw feature, scored as is")
     ap.add_argument("--horizon", type=int, default=config.PRIMARY_HORIZON_S)
     ap.add_argument("--latency", type=int, default=config.LATENCY_S,
                     help="must equal the --latency of the run that made the predictions")
@@ -79,10 +82,11 @@ def main() -> None:
     ap.add_argument("--window", type=int, default=5, help="previous days used for the threshold")
     ap.add_argument("--q-primary", type=float, default=0.01)
     args = ap.parse_args()
+    MODEL = args.signal
 
     root = Path(args.root)
     wf_dir = Path(args.wf_dir) if args.wf_dir else root / "walkforward"
-    z = np.load(wf_dir / f"preds_{MODEL}.npz")
+    z = np.load(wf_dir / "preds_ridge.npz")          # test days and horizons come from the ridge run
     test_dates = [str(d) for d in z["days"]]
     horizons = [int(h) for h in z["horizons"]]
     if args.horizon not in horizons:
@@ -95,14 +99,18 @@ def main() -> None:
     all_dates = [d for d, _ in all_days]
     first = all_dates.index(test_dates[0])
     need = all_days[max(0, first - 1): first + D]
-    cols = load_columns(need, ["mid", "bid_px", "ask_px"])
+    extra = [] if MODEL == "ridge" else [MODEL]
+    cols = load_columns(need, ["mid", "bid_px", "ask_px", *extra])
     off = len(need) - D      # 1 if a day before exists, else 0
     pred, label, spread_rt, prev_vol = [], [], [], []
     for k in range(D):
         c = cols[off + k]
 
         # fetch predictions from preds_ridge.npz for the given horizon
-        pred.append(z["preds"][k][:, hi].astype(np.float64))
+        if MODEL == "ridge":
+            pred.append(z["preds"][k][:, hi].astype(np.float64))
+        else:                                                    # a raw feature, scored as is
+            pred.append(c[MODEL].astype(np.float64))
 
         # recompute labels, this is why latencies must match
         label.append(make_labels(c["mid"], (h,), L)[h])    
