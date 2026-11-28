@@ -22,8 +22,6 @@ Two ways of breaking the link are provided by one function:
 
 day_shift = 0 and row_shift = 0 is the real, aligned IC.
 """
-from __future__ import annotations
-
 import numpy as np
 
 from .metrics import spearman_ic

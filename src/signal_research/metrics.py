@@ -25,12 +25,12 @@ def spearman_ic(signal: np.ndarray, label: np.ndarray) -> float:
     b = np.asarray(label, dtype=np.float64)
     ok = np.isfinite(a) & np.isfinite(b)
     if ok.sum() < 3:
-        return float("nan")
+        return float("nan")    # too few data points
     ra = rankdata(a[ok])
     rb = rankdata(b[ok])
     ra = ra - ra.mean()
     rb = rb - rb.mean()
-    den = np.sqrt((ra @ ra) * (rb @ rb))
+    den = np.sqrt((ra @ ra) * (rb @ rb))    # dot products
     if den == 0.0:
         return float("nan")
     return float((ra @ rb) / den)
@@ -49,7 +49,7 @@ def summarize_daily_ic(daily_ic: np.ndarray) -> dict[str, float]:
     if n < 2:
         return {"mean_ic": mean, "std_ic": float("nan"), "t_stat": float("nan"),
                 "pos_days": float((x > 0).mean()), "n_days": n}
-    std = float(x.std(ddof=1))
+    std = float(x.std(ddof=1))      # sample deviation
     t = mean / (std / np.sqrt(n)) if std > 0 else float("nan")
     return {"mean_ic": mean, "std_ic": std, "t_stat": float(t),
             "pos_days": float((x > 0).mean()), "n_days": n}

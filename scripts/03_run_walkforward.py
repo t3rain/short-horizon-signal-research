@@ -15,8 +15,6 @@ days before t only (rho chosen on the last few of those days by validation IC), 
 on day t with IC. The result is one IC per test day; we report the mean and its t-statistic
 across days.
 
-BASELINE is declared here, before any results were looked at, so that "does ridge beat it?"
-is a fair question. Single features are scored raw (rank-based, so no fitting at all).
 """
 import argparse
 import datetime as dt
@@ -31,7 +29,7 @@ from signal_research.dataset import build_xy, find_days, load_columns
 from signal_research.metrics import summarize_daily_ic
 from signal_research.walkforward import WFConfig, walk_forward
 
-BASELINE = "imbalance"                                     # declared in advance
+BASELINE = "imbalance"
 TOP_FEATURES_SHOWN = 5
 
 
@@ -52,7 +50,7 @@ def analyse(dates: list[str], cols_by_day: list[dict[str, np.ndarray]], cfg: WFC
     print(f"{len(dates)} days, {len(feature_cols)} features, horizons {horizons} s, "
           f"latency {latency_s} s")
 
-    n_folds = len(dates) - cfg.min_train_days
+    n_folds = len(dates) - cfg.min_train_days   # number of folds is the number of days with atleast min_train_days before it
     print(f"walk-forward: {n_folds} test days "
           f"({dates[cfg.min_train_days]} .. {dates[-1]}), "
           f"first fold trains on {cfg.min_train_days} days "
@@ -64,13 +62,14 @@ def analyse(dates: list[str], cols_by_day: list[dict[str, np.ndarray]], cfg: WFC
     rows = []
     for k, day in enumerate(test_dates):
         for hi, h in enumerate(horizons):
-            rows.append((day, h, "ridge", res.ic_model[k, hi])) # ridge IC
+            rows.append((day, h, "ridge", res.ic_model[k, hi]))     # ridge IC
             for j, name in enumerate(feature_cols):
                 rows.append((day, h, name, res.ic_feature[k, j, hi]))   # IC of all features
     daily = pd.DataFrame(rows, columns=["day", "horizon_s", "signal", "ic"])
 
     summ = []
-    # group by horizon and signal - 4*16 groups
+    # summarize the t-statistic for IC between a signal and horizon by grouping
+    # each signal will have a value per horizon -> 16x4 (15 features and ridge)
     for (h, sig), g in daily.groupby(["horizon_s", "signal"]):
         # ** unpacks a dict into the dict being built
         summ.append({"horizon_s": h, "signal": sig, **summarize_daily_ic(g["ic"].to_numpy())}) 
@@ -87,6 +86,8 @@ def analyse(dates: list[str], cols_by_day: list[dict[str, np.ndarray]], cfg: WFC
               f"daily IC over {n_folds} out-of-sample days ===")
         print(keep[["signal", "mean_ic", "std_ic", "t_stat", "pos_days", "n_days"]]
               .to_string(index=False, float_format=lambda v: f"{v:8.4f}"))
+
+        # summarize diff between ridge and imbalance
         d_r = daily[(daily.horizon_s == h) & (daily.signal == "ridge")].set_index("day")["ic"]
         d_b = daily[(daily.horizon_s == h) & (daily.signal == BASELINE)].set_index("day")["ic"]
         diff = summarize_daily_ic((d_r - d_b).to_numpy())

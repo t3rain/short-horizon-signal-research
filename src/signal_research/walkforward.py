@@ -27,6 +27,8 @@ import numpy as np
 
 from .metrics import spearman_ic
 
+# candidate shrinkage strengths for ride
+# choose the best per horizon
 DEFAULT_RHOS = (1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0, 100.0)
 
 
@@ -66,7 +68,10 @@ class Fold:
 def fold_plan(n_days: int, cfg: WFConfig) -> list[Fold]:
     folds = []
     for t in range(cfg.min_train_days, n_days):
-        start = 0 if cfg.max_train_days is None else max(0, t - cfg.max_train_days)
+        # without max training days, we have an expanding window
+        start = 0 if cfg.max_train_days is None else max(0, t - cfg.max_train_days) 
+
+        # see fold plan schematic above 
         folds.append(Fold(test_day=t,
                           train=range(start, t),
                           fit=range(start, t - cfg.val_days),
@@ -81,7 +86,7 @@ def fit_mask(X: np.ndarray, Y: np.ndarray, purge_rows: int) -> np.ndarray:
         m[-purge_rows:] = False
     return m
 
-# find q and 1-q quantiles
+# find q and 1-q quantiles for each feature
 def fit_clip_bounds(X_days: list[np.ndarray], q: float, stride: int = 10
                     ) -> tuple[np.ndarray, np.ndarray]:
     sample = np.concatenate([np.asarray(X[::stride], dtype=np.float64) for X in X_days])
@@ -95,11 +100,12 @@ def fit_clip_bounds(X_days: list[np.ndarray], q: float, stride: int = 10
 @dataclass
 class Stats:
     n: float
-    sx: np.ndarray       # (p,)    sum x
-    sxx: np.ndarray      # (p, p)  sum x x'
-    sy: np.ndarray       # (H,)    sum y
-    sxy: np.ndarray      # (p, H)  sum x y'
+    sx: np.ndarray       # (p,)    sum x            -> sum of each feature
+    sxx: np.ndarray      # (p, p)  sum xT x         -> sum of products of every pair feature
+    sy: np.ndarray       # (H,)    sum y            -> sum of each label
+    sxy: np.ndarray      # (p, H)  sum xT y         -> sum of feature x label
 
+    # stats are additive, compute once and never remultiply between days
     def __add__(self, other: "Stats") -> "Stats":
         return Stats(self.n + other.n, self.sx + other.sx, self.sxx + other.sxx,
                      self.sy + other.sy, self.sxy + other.sxy)
@@ -118,37 +124,43 @@ def sum_stats(items: list[Stats]) -> Stats:
     return total
 
 
-# ridge
 @dataclass
 class RidgeModel:
     mu: np.ndarray          # (p,)   training mean of each feature
     inv_sigma: np.ndarray   # (p,)   1 / training std (0 for a constant feature)
-    ybar: np.ndarray        # (H,)   training mean of each label (the unpenalised intercept)
+    ybar: np.ndarray        # (H,)   training mean of each label
     theta: np.ndarray       # (p, H) coefficients on standardised features
 
     # predictions is (n, H)
     def predict(self, X: np.ndarray) -> np.ndarray:
-        Z = (np.asarray(X, dtype=np.float64) - self.mu) * self.inv_sigma
+        Z = (np.asarray(X, dtype=np.float64) - self.mu) * self.inv_sigma    # standardize features
         return Z @ self.theta + self.ybar
 
 # Ridge of standardised features from raw sums
 # With z = (x - mu)/sigma and centred labels, the normal equations are
-#   (G + rho*N*I) theta = b,   G = sum z z',   b = sum z (y - ybar),
+#   (G + rho*N*I) theta = b,   G = sum zT z,   b = sum z (y - ybar),
 # and both come from the raw sums:
-#    sum (x-mu)(x-mu)' = Sxx - N mu mu',      sum (x-mu)(y-ybar) = Sxy - N mu ybar'.
+#    sum (x-mu)T (x-mu) = Sxx - N muT mu,      sum (x-mu)(y-ybar) = Sxy - N muT ybar.
 def fit_ridge(stats: Stats, rho: float) -> RidgeModel:
     n = stats.n
     if n < 10:
         raise ValueError(f"too few rows to fit ({n:.0f})")
     p = len(stats.sx)   # sum over n for each feature p
     mu = stats.sx / n   # mu is (p, )
-    var = np.maximum(np.diag(stats.sxx) / n - mu ** 2, 0.0)    # sxx diagonals will be all sum xi^2 for all features
+
+    # diagonals of sxx is sum xi^2 for each feature
+    # subtract this from its mean to get variance
+    var = np.maximum(np.diag(stats.sxx) / n - mu ** 2, 0.0)
     sigma = np.sqrt(var)
     live = sigma > 1e-9 * np.maximum(np.abs(mu), 1.0)
     inv = np.where(live, 1.0 / np.where(live, sigma, 1.0), 0.0) # np.where evaluates both the inputs before choosing, so nest it
     ybar = stats.sy / n # ybar is (H, )
     G = (stats.sxx - n * np.outer(mu, mu)) * np.outer(inv, inv) # * is elementwise multiplication
     b = (stats.sxy - n * np.outer(mu, ybar)) * inv[:, None] # inv[:, None] turns inv from (p,) to (p, 1), which broadcasts over (p, H)
+
+    # G is p x p, and G grows in proportion with the number of rows. 
+    # To make rho shrink equally for 30 or 89 days
+    # you'd need to scale it the same way.
     theta = np.linalg.solve(G + (rho * n) * np.eye(p), b)   
     return RidgeModel(mu, inv, ybar, theta)
 
@@ -213,14 +225,23 @@ def walk_forward(X_days: list[np.ndarray], Y_days: list[np.ndarray],
         fit_stats = sum_stats([stats[i] for i in fold.fit])
         val_score = np.full((len(cfg.rhos), H), np.nan) # each row is avg val score per horizon for the rho
         for r, rho in enumerate(cfg.rhos):
+
+            # for each rho in candidates, fit_ride
             model = fit_ridge(fit_stats, rho)
+
+            # each row in per day is the score for each horizon for the chosen rho
+            # there are val_days number of rows in per_day
             per_day = []
             for v in fold.val:
                 pv = model.predict(clip(X_days[v]))
                 per_day.append(_day_ic(pv, Y_days[v], cfg.val_stride) if cfg.select_by == "ic"
                                else -_day_mse(pv, Y_days[v], cfg.val_stride))       # score based on ic or mse
+
+            # for each horizon, find the mean over val_days for the rho
             val_score[r] = np.nanmean(np.array(per_day), axis=0)    # average score per horizon
-        best = np.nanargmax(np.where(np.isnan(val_score), -np.inf, val_score), axis=0)  # best rho value per horizon, (H, ) array
+
+        # choose best rho per horizon
+        best = np.nanargmax(np.where(np.isnan(val_score), -np.inf, val_score), axis=0)
         rho_chosen[k] = np.asarray(cfg.rhos)[best]
 
         # refit on the whole training window with the chosen rho
