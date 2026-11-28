@@ -41,9 +41,7 @@ Mean daily IC over the 60 test days (t-statistic across days in brackets):
   the single imbalance feature at 1 and 5 s, indistinguishable at 10 s, and slightly better at 30 s.
 - Realised 10 s return by tenth of the ridge prediction: -0.27 bps in the lowest tenth, +0.29 bps in
   the highest; top minus bottom +0.57 bps (t = 16).
-- Daily t-statistics treat days as independent, which they roughly are but not exactly; with four
-  horizons and many candidate features there is also a multiple-comparison caveat, which is why the
-  baseline was fixed in advance.
+- Daily ICs are positively autocorrelated (lag-1 autocorrelation about 0.7, because volatility regimes persist for days), so the t-statistics above overstate the evidence. A simple correction, multiplying t by √((1 − r)/(1 + r)), cuts them by more than half: the imbalance IC is still strongly significant (adjusted t about 7.2, 5.0, 4.7 and 4.7 at 1, 5, 10 and 30 s), but the ridge-minus-imbalance differences shrink to about −3.5, −3.6, −1.0 and +1.7. The correction assumes a simple AR(1) pattern; a Newey-West standard error would be the more careful version.
 
 ### Costs and PnL
 
@@ -139,7 +137,7 @@ somewhat less than the IC does. Even the best regime is far below costs.
 - 1 s latency is far slower than a colocated trader.
 - Costs: Binance regular-user fees (maker 0.02%, taker 0.05%, 10% BNB discount not applied); higher
   VIP tiers or rebates would lower them. No market impact, no queue position, no funding.
-- The maker scenario ignores fill probability and adverse selection, so it is optimistic.
+- The maker scenario ignores fill probability and adverse selection (filled when price moves against you), so it is optimistic.
 
 ## Layout
 

@@ -96,18 +96,28 @@ def main() -> None:
     first = all_dates.index(test_dates[0])
     need = all_days[max(0, first - 1): first + D]
     cols = load_columns(need, ["mid", "bid_px", "ask_px"])
-    off = len(need) - D                                          # 1 if a day before exists, else 0
+    off = len(need) - D      # 1 if a day before exists, else 0
     pred, label, spread_rt, prev_vol = [], [], [], []
     for k in range(D):
         c = cols[off + k]
+
+        # fetch predictions from preds_ridge.npz for the given horizon
         pred.append(z["preds"][k][:, hi].astype(np.float64))
-        label.append(make_labels(c["mid"], (h,), L)[h])
+
+        # recompute labels, this is why latencies must match
+        label.append(make_labels(c["mid"], (h,), L)[h])    
         spread_rt.append(roundtrip_spread_bps(c["bid_px"], c["ask_px"], L, h))
+
+        # find last-day volatility, if last day exists
+        # volatility regimes cluster, last-day volatility is a good
+        # indicator of the current days'
         if off:
+            # find 1-s log return of previous day and find std of it in bps
             r = np.diff(np.log(cols[off + k - 1]["mid"]))
             prev_vol.append(float(np.std(r[np.isfinite(r)]) * 1e4))
         else:
             prev_vol.append(np.nan)
+
     prev_vol = np.array(prev_vol)
     abs_pred = [np.abs(p) for p in pred]
     taker, maker = args.taker_fee_bps, args.maker_fee_bps
@@ -116,17 +126,17 @@ def main() -> None:
           f"(round trip taker about {2 * taker:.0f} bps)")
     pd.set_option("display.width", 200)
 
-    # 1. deciles -------------------------------------------------------------------------
-    dec = np.array([decile_means(pred[k], label[k]) for k in range(D)])      # (D, 10)
+    # compute deciles from predictions, (D, 10)
+    dec = np.array([decile_means(pred[k], label[k]) for k in range(D)])      
     dec_mean = np.nanmean(dec, axis=0)
-    spread_days = dec[:, -1] - dec[:, 0]
+    spread_days = dec[:, -1] - dec[:, 0]    # spread across first and last decile
     dec_df = pd.DataFrame({"decile": np.arange(1, 11), "mean_return_bps": dec_mean})
     dec_df.to_csv(wf_dir / f"deciles_{MODEL}_h{h}.csv", index=False)
     print(f"\n1. DECILES: mean realised {h}-s return (bps) by prediction tenth, averaged over days")
     print(dec_df.to_string(index=False, float_format=lambda v: f"{v:8.3f}"))
     print(f"top minus bottom tenth: {np.nanmean(spread_days):+.3f} bps  (t across days = {t_stat(spread_days):+.1f})")
 
-    # 2. edge per signal --------------------------------------------------------------------
+    # edge per signal
     thr = {q: [trailing_threshold(abs_pred, k, q, args.window) for k in range(D)] for q in args.quantiles}
     rows, share_by_q = [], {}
     for q in args.quantiles:

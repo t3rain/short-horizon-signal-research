@@ -51,6 +51,8 @@ def quick_look(df: pl.DataFrame, horizons: tuple[int, ...], latency_s: int) -> N
     print(f"\nrows: {len(pdf):,}   rows with no book state yet: {n_nan_state}")
     print(f"seconds with zero book updates: {int((pdf['n_updates_1s'] == 0).sum())}")
 
+    # ofi over a window should align with mid change over the window: this is contemporaneous
+    # [Cont et al.]
     same = pdf[["ofi_1s", "ret_1s"]].dropna().corr(method="spearman").iloc[0, 1]
     print(f"\nsanity: Spearman(OFI_1s, mid change over the same second) = {same:.3f}")
     print("        (should be clearly positive; near zero would mean a bug)")
