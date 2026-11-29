@@ -110,9 +110,15 @@ def analyse(dates: list[str], cols_by_day: list[dict[str, np.ndarray]], cfg: WFC
         daily.to_csv(out_dir / "daily_ic.csv", index=False)
         summary.to_csv(out_dir / "summary.csv", index=False)
         rho_df.to_csv(out_dir / "rho.csv", index=False)
+        val_rows = [(d, h, r, res.val_score[k, ri, hi])
+                    for k, d in enumerate(test_dates) for hi, h in enumerate(horizons)
+                    for ri, r in enumerate(cfg.rhos)]
+        pd.DataFrame(val_rows, columns=["day", "horizon", "rho", "val_score"]).to_csv(
+            out_dir / "val_ic_by_rho.csv", index=False)
         np.savez_compressed(out_dir / "preds_ridge.npz",
                             days=np.array(test_dates), horizons=np.array(horizons),
-                            preds=np.stack(res.preds))
+                            preds=np.stack(res.preds),
+                            scale=res.scale, ybar=res.ybar)   # (pred - ybar) / scale = unit-spread signal
         print(f"\nsaved results to {out_dir}")
     return summary
 

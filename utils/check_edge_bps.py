@@ -9,7 +9,12 @@ dates = [str(d) for d in z["days"]]
 horizons = [int(h) for h in z["horizons"]]; hi = horizons.index(10)
 days = find_days(root, "BTCUSDT"); first = [d for d, _ in days].index(dates[0])
 cols = load_columns(days[first:first + len(dates)], ["mid"])
+import sys
+RAW = "--raw" in sys.argv     # --raw: the old, unnormalised predictions (shows the drift)
 pred = [z["preds"][k][:, hi].astype(float) for k in range(len(dates))]
+if not RAW:   # same signal as 04: remove the intercept, divide by the fold's scale
+    pred = [(p - z["ybar"][k, hi]) / z["scale"][k, hi] for k, p in enumerate(pred)]
+print("signal:", "raw ridge predictions" if RAW else "ridge predictions normalised by fold scale")
 label = [make_labels(c["mid"], (10,), 1)[10] for c in cols]
 ap = [np.abs(p) for p in pred]
 

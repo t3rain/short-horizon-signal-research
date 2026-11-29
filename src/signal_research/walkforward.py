@@ -173,6 +173,9 @@ class WFResult:
     ic_feature: np.ndarray          # (n_test, p, H)  each raw feature used as the signal
     rho: np.ndarray                 # (n_test, H)     rho chosen on the validation days
     preds: list[np.ndarray]         # per test day (n_rows, H) float32 out-of-sample predictions
+    val_score: np.ndarray | None = None  # (n_test, n_rhos, H) validation score of every rho (diagnostic)
+    scale: np.ndarray | None = None      # (n_test, H) std of the fitted signal z.theta on the training rows
+    ybar: np.ndarray | None = None       # (n_test, H) intercept added to the predictions
 
 
 def _day_ic(pred: np.ndarray, Y: np.ndarray, stride: int = 1) -> np.ndarray:
@@ -221,6 +224,9 @@ def walk_forward(X_days: list[np.ndarray], Y_days: list[np.ndarray],
     ic_model = np.full((len(folds), H), np.nan)
     ic_feature = np.full((len(folds), p, H), np.nan)
     rho_chosen = np.full((len(folds), H), np.nan)
+    val_all = np.full((len(folds), len(cfg.rhos), H), np.nan)
+    scale_all = np.full((len(folds), H), np.nan)
+    ybar_all = np.full((len(folds), H), np.nan)
     preds: list[np.ndarray] = []
 
     for k, fold in enumerate(folds):
@@ -243,6 +249,8 @@ def walk_forward(X_days: list[np.ndarray], Y_days: list[np.ndarray],
             # for each horizon, find the mean over val_days for the rho
             val_score[r] = np.nanmean(np.array(per_day), axis=0)    # average score per horizon
 
+        val_all[k] = val_score
+
         # choose best rho per horizon
         best = np.nanargmax(np.where(np.isnan(val_score), -np.inf, val_score), axis=0)
         rho_chosen[k] = np.asarray(cfg.rhos)[best]
@@ -253,6 +261,15 @@ def walk_forward(X_days: list[np.ndarray], Y_days: list[np.ndarray],
         theta = np.stack([models[best[h]].theta[:, h] for h in range(H)], axis=1)   # for each h, choose the model using best rho
         final = RidgeModel(models[0].mu, models[0].inv_sigma, models[0].ybar, theta) # model for 1-s horizon
 
+        # Scale of the fitted signal: std of z.theta over the training rows = sqrt(theta' (G/n) theta).
+        # Rho shrinks theta, so this scale moves with rho while the ranking (IC) does not.
+        # Dividing (pred - ybar) by it gives a signal with unit spread in every fold.
+        n_tr = full_stats.n
+        Gn = ((full_stats.sxx - n_tr * np.outer(final.mu, final.mu))
+              * np.outer(final.inv_sigma, final.inv_sigma)) / n_tr
+        scale_all[k] = np.sqrt(np.maximum(np.einsum('ph,pq,qh->h', theta, Gn, theta), 1e-300))
+        ybar_all[k] = final.ybar
+
         # predict the test day once and score it
         Xt, Yt = X_days[fold.test_day], Y_days[fold.test_day]
         pred = final.predict(clip(Xt))
@@ -262,4 +279,5 @@ def walk_forward(X_days: list[np.ndarray], Y_days: list[np.ndarray],
                 ic_feature[k, j, h] = spearman_ic(Xt[:, j], Yt[:, h])
         preds.append(pred.astype(np.float32))
 
-    return WFResult([f.test_day for f in folds], ic_model, ic_feature, rho_chosen, preds)
+    return WFResult([f.test_day for f in folds], ic_model, ic_feature, rho_chosen, preds, val_all,
+                    scale_all, ybar_all)

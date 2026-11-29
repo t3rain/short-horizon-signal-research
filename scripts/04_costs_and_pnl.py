@@ -19,6 +19,9 @@ What it does (one horizon h, latency L as in the labels; every trade is 1 unit o
                  taker  = 2 x taker fee + the spread crossed on entry and exit
                  maker  = 2 x maker fee, assuming EVERY order fills at the touch with no adverse
                           selection. An upper bound that this 1-second data cannot test.
+                 mixed  = taker fee + maker fee: cross the book to enter, exit with a resting limit
+                          order. The half spread paid on entry is earned back on the exit, so the
+                          spread nets out. Still optimistic (the passive exit may not fill in time).
               The gross edge per trade is also the break-even round-trip cost.
  4. REGIMES   The same at the primary q, split by the previous day's volatility (known in advance).
  5. SELECTION q is chosen on the first half of the test days and judged on the second half.
@@ -60,7 +63,8 @@ def daily_pnl(trades: list[tuple[np.ndarray, np.ndarray]], scenario: str, taker:
     """Sum of net bps per day for one cost scenario (days without trades count as 0)."""
     out = []
     for gross, sp in trades:
-        cost = {"zero": 0.0, "maker": 2 * maker, "taker": 2 * taker + sp}[scenario]
+        cost = {"zero": 0.0, "maker": 2 * maker, "mixed": taker + maker,
+                "taker": 2 * taker + sp}[scenario]
         out.append(float((gross - cost).sum()))
     return np.array(out)
 
@@ -108,7 +112,10 @@ def main() -> None:
 
         # fetch predictions from preds_ridge.npz for the given horizon
         if MODEL == "ridge":
-            pred.append(z["preds"][k][:, hi].astype(np.float64))
+            p_raw = z["preds"][k][:, hi].astype(np.float64)
+            # remove the intercept and divide by the fold's signal scale, so one threshold
+            # means the same thing in every fold whatever rho was chosen
+            pred.append((p_raw - z["ybar"][k, hi]) / z["scale"][k, hi])
         else:                                                    # a raw feature, scored as is
             pred.append(c[MODEL].astype(np.float64))
 
@@ -173,7 +180,7 @@ def main() -> None:
         tr = [trades_for_day(pred[k], label[k], spread_rt[k], thr[q][k], hold=h) for k in range(D)]
 
         # daily PnL from gross and cost
-        per_q[q] = {s: daily_pnl(tr, s, taker, maker) for s in ("zero", "maker", "taker")}
+        per_q[q] = {s: daily_pnl(tr, s, taker, maker) for s in ("zero", "maker", "mixed", "taker")}
         n = np.array([len(g) for g, _ in tr[1:]])
         allg = np.concatenate([g for g, _ in tr[1:]]) if n.sum() else np.array([])
         alls = np.concatenate([s for _, s in tr[1:]]) if n.sum() else np.array([])
@@ -181,9 +188,11 @@ def main() -> None:
         table.append({"top_fraction": q, "signal_share": share_by_q[q], "trades_per_day": n.mean(),
                       "gross_bps_per_trade": gross,
                       "maker_net_per_trade": gross - 2 * maker,
+                      "mixed_net_per_trade": gross - taker - maker,
                       "taker_net_per_trade": gross - 2 * taker - (float(alls.mean()) if len(alls) else np.nan),
                       "daily_gross_pnl_bps": per_q[q]["zero"][1:].mean(),
                       "daily_maker_pnl_bps": per_q[q]["maker"][1:].mean(),
+                      "daily_mixed_pnl_bps": per_q[q]["mixed"][1:].mean(),
                       "daily_taker_pnl_bps": per_q[q]["taker"][1:].mean(),
                       "t_gross": t_stat(per_q[q]["zero"][1:])})
     tab = pd.DataFrame(table)
@@ -193,7 +202,8 @@ def main() -> None:
     best = tab.loc[tab.gross_bps_per_trade.idxmax()]
     print(f"\nbest gross edge: {best.gross_bps_per_trade:.2f} bps per trade at top fraction "
           f"{best.top_fraction:g}; a taker pays about {2 * taker:.0f} bps plus spread, "
-          f"a maker (if always filled, which is optimistic) {2 * maker:.0f} bps")
+          f"a maker (if always filled, which is optimistic) {2 * maker:.0f} bps; "
+          f"taker entry + maker exit {taker + maker:.0f} bps")
 
     # volatility regimes
     q = args.q_primary
@@ -224,7 +234,7 @@ def main() -> None:
     first_half, second_half = np.arange(1, 1 + half), np.arange(1 + half, D)
     print(f"\n5. SELECTION: top fraction chosen on the first {half} test days by mean daily PnL, "
           f"reported on the last {len(second_half)}")
-    for scen in ("zero", "maker", "taker"):
+    for scen in ("zero", "maker", "mixed", "taker"):
         score = {q_: per_q[q_][scen][first_half].mean() for q_ in args.quantiles}
         qb = max(score, key=score.get)
         s2 = per_q[qb][scen][second_half]
