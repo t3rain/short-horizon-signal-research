@@ -13,7 +13,7 @@ summaries of the market from data/features: volatility, book-update rate, spread
 3. REGRESSION  daily IC ~ 1 + log(volatility) + log(update rate) + weekend + repaired.
                If `repaired` stays large after controlling for the market, the extra IC is not
                explained by volatility or activity. Plain OLS on ~60 days that are not
-               independent: use the t-values as a rough guide, not as p-values.
+               independent.
 """
 import argparse
 from pathlib import Path

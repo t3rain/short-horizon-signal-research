@@ -60,8 +60,7 @@ def gross_bps(score: np.ndarray, label: np.ndarray, idx: np.ndarray) -> np.ndarr
 
 def decile_means(pred: np.ndarray, label: np.ndarray, n_bins: int = 10) -> np.ndarray:
     """Mean label in each prediction bin (bin 0 = lowest predictions) for one day.
-    Bins hold equal numbers of rows by rank; equal predictions share a bin. NaN for empty bins.
-    """
+    Bins hold equal numbers of rows by rank; equal predictions share a bin. NaN for empty bins."""
     ok = np.isfinite(pred) & np.isfinite(label)
     out = np.full(n_bins, np.nan)
     if ok.sum() < n_bins:

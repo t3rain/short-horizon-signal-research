@@ -8,7 +8,6 @@ from signal_research.walkforward import (
 )
 
 
-# folds
 def test_fold_plan_train_preceeds_test():
     cfg = WFConfig(min_train_days=10, val_days=3)
     folds = fold_plan(15, cfg)
@@ -54,7 +53,6 @@ def test_clip_bounds_use_only_the_rows_given():
     assert np.all(lo < -2.0) and np.all(hi > 2.0) and np.all(lo > -3.5) and np.all(hi < 3.5)
 
 
-# ridge
 def _zscored_ridge(X, Y, rho):
     mu, sd = X.mean(0), X.std(0)
     Z = (X - mu) / sd
@@ -112,7 +110,6 @@ def test_constant_feature_is_harmless():
     assert np.all(np.isfinite(m.theta)) and m.theta[1, 0] == 0.0
 
 
-# walk-forward
 def _synthetic(n_days=12, n=1500, seed=0, signal=0.3):
     rng = np.random.default_rng(seed)
     X_days, Y_days = [], []

@@ -13,8 +13,6 @@ TICK = 1.0
 N_ROWS = 20
 
 
-# small helpers
-# OFI of one update
 def ofi(prev, cur):
     pb, pbq, pa, paq = prev
     cb, cbq, ca, caq = cur
@@ -23,8 +21,7 @@ def ofi(prev, cur):
         F.to_ticks(np.array([pa, ca]), TICK), np.array([paq, caq], dtype=float),
     )[1]
 
-# sorted ms timestamps
-# 25% sit on second boundary to exercise tie handling
+
 def random_times(rng, n, n_rows):
     t = rng.integers(0, n_rows * 1000, size=n)
     snap = rng.random(n) < 0.25
@@ -133,7 +130,6 @@ def test_trade_sign_convention():
     assert f["tvol_1s"][0] == 5.0
 
 
-# naive reference check
 def naive_event(prev, cur):
     pb, qb, pa, qa = prev
     cb, cqb, ca, cqa = cur
@@ -213,7 +209,7 @@ def _scramble_from(arrays, ts, cutoff, rng):
         out.append(a)
     return out
 
-# events changed after t must not affect values till t
+
 @pytest.mark.parametrize("seed", range(10))
 def test_future_has_no_effect(seed):
     rng = np.random.default_rng(100 + seed)
@@ -232,7 +228,7 @@ def test_future_has_no_effect(seed):
         np.testing.assert_allclose(changed[name][: i0 + 1], base[name][: i0 + 1],
                                    equal_nan=True, err_msg=f"look-ahead in {name}")
 
-# events changed before t must affect values at t
+
 def test_past_has_effect():
     rng = np.random.default_rng(7)
     book, trades = make_stream(rng, n_events=600)
