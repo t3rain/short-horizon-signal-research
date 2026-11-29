@@ -161,9 +161,10 @@ def fig_edge_vs_cost(root: Path, out: Path, h: int, taker: float, maker: float) 
     best = int(d.gross_bps_per_trade.idxmax())
     ax.annotate(f"{d.gross_bps_per_trade[best]:.2f} bps", (best, d.gross_bps_per_trade[best]),
                 textcoords="offset points", xytext=(0, 5), ha="center", color=INK2, fontsize=9)
-    for y, color, label in ((2 * taker, ORANGE, f"taker fees only, round trip: {2 * taker:g} bps"),
-                            (2 * maker, AQUA, f"maker fees only, round trip: {2 * maker:g} bps")):
-        ax.axhline(y, color=color, lw=LINE_W, zorder=2)
+    for y, color, ls, label in ((2 * taker, ORANGE, "-", f"taker fees only, round trip: {2 * taker:g} bps"),
+                                (taker + maker, INK2, "--", f"taker entry, maker exit: {taker + maker:g} bps"),
+                                (2 * maker, AQUA, "-", f"maker fees only, round trip: {2 * maker:g} bps")):
+        ax.axhline(y, color=color, lw=LINE_W, ls=ls, zorder=2)
         ax.text(len(d) - 0.55, y + 0.15, label, ha="right", va="bottom", color=INK2, fontsize=9)
     ax.set_xticks(xs)
     if "signal_share" in d.columns:
